@@ -7,6 +7,11 @@ import { cn } from '@/lib/utils'
 import { listFiles, uploadFile, type IngestionFile } from '@/services/files'
 
 const activeFileStatuses = new Set(['UPLOADED', 'QUEUED', 'PROCESSING'])
+const invalidFileTypeMessage = 'Only PDF files are supported.'
+
+function isPdfFile(file: File) {
+  return file.type === 'application/pdf' || file.name.toLowerCase().endsWith('.pdf')
+}
 
 function FileUploadPage() {
   const [isDragging, setIsDragging] = useState(false)
@@ -19,6 +24,13 @@ function FileUploadPage() {
 
   function handleFile(file: File | null) {
     if (!file) {
+      return
+    }
+
+    if (!isPdfFile(file)) {
+      setSelectedFile(null)
+      setUploadMessage(null)
+      setErrorMessage(invalidFileTypeMessage)
       return
     }
 
@@ -157,6 +169,7 @@ function FileUploadPage() {
             </div>
             <Input
               type="file"
+              accept=".pdf,application/pdf"
               className="max-w-sm bg-background"
               onChange={(event) => handleFile(event.target.files?.[0] ?? null)}
             />

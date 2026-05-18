@@ -1,73 +1,122 @@
-# React + TypeScript + Vite
+# Fincount Frontend
 
-This template provides a minimal setup to get React working in Vite with HMR and some ESLint rules.
+This frontend is the user-facing dashboard for the Fincount finance assistant. It connects to the backend services to let a user upload statement files, inspect processed transactions, review analytics, manage categories, and chat with the advisor agent.
 
-Currently, two official plugins are available:
+## Features
 
-- [@vitejs/plugin-react](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react) uses [Oxc](https://oxc.rs)
-- [@vitejs/plugin-react-swc](https://github.com/vitejs/vite-plugin-react/blob/main/packages/plugin-react-swc) uses [SWC](https://swc.rs/)
+- File upload flow for ingestion jobs
+- Transaction browsing
+- Category management views
+- Insights pages backed by computed stats and signals
+- Advisor chat UI with rendered markdown and structured visual blocks
+- Embedded charts for advisor responses
 
-## React Compiler
+## Stack
 
-The React Compiler is not enabled on this template because of its impact on dev & build performances. To add it, see [this documentation](https://react.dev/learn/react-compiler/installation).
+- React 19
+- TypeScript
+- Vite
+- React Router
+- Recharts
+- Tailwind CSS
 
-## Expanding the ESLint configuration
+## Backend Dependencies
 
-If you are developing a production application, we recommend updating the configuration to enable type-aware lint rules:
+The frontend expects these services to be available locally by default:
 
-```js
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
+- Main API: `http://localhost:3000`
+- Advisor agent: `http://localhost:3003`
 
-      // Remove tseslint.configs.recommended and replace with this
-      tseslint.configs.recommendedTypeChecked,
-      // Alternatively, use this for stricter rules
-      tseslint.configs.strictTypeChecked,
-      // Optionally, add this for stylistic rules
-      tseslint.configs.stylisticTypeChecked,
+These are configurable through Vite environment variables.
 
-      // Other configs...
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+## Environment Variables
+
+- `VITE_API_BASE_URL`
+- `VITE_ADVISOR_BASE_URL`
+
+Example:
+
+```env
+VITE_API_BASE_URL=http://localhost:3000
+VITE_ADVISOR_BASE_URL=http://localhost:3003
 ```
 
-You can also install [eslint-plugin-react-x](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-x) and [eslint-plugin-react-dom](https://github.com/Rel1cx/eslint-react/tree/main/packages/plugins/eslint-plugin-react-dom) for React-specific lint rules:
+## Install
 
-```js
-// eslint.config.js
-import reactX from 'eslint-plugin-react-x'
-import reactDom from 'eslint-plugin-react-dom'
-
-export default defineConfig([
-  globalIgnores(['dist']),
-  {
-    files: ['**/*.{ts,tsx}'],
-    extends: [
-      // Other configs...
-      // Enable lint rules for React
-      reactX.configs['recommended-typescript'],
-      // Enable lint rules for React DOM
-      reactDom.configs.recommended,
-    ],
-    languageOptions: {
-      parserOptions: {
-        project: ['./tsconfig.node.json', './tsconfig.app.json'],
-        tsconfigRootDir: import.meta.dirname,
-      },
-      // other options...
-    },
-  },
-])
+```bash
+npm install
 ```
+
+## Run Locally
+
+```bash
+npm run dev
+```
+
+The app will start on the default Vite dev server port unless overridden.
+
+## Build
+
+```bash
+npm run build
+```
+
+## Lint
+
+```bash
+npm run lint
+```
+
+## Application Areas
+
+- `src/pages/file-upload.tsx`
+  Upload files and monitor ingestion progress.
+- `src/pages/transactions.tsx`
+  View processed transactions.
+- `src/pages/categories.tsx`
+  Manage categories and categorization outcomes.
+- `src/pages/insights.tsx`
+  View analytical summaries and signals.
+- `src/App.tsx`
+  Main shell plus advisor chat experience.
+
+## Service Integrations
+
+- `src/services/files.ts`
+  Talks to the main API for file ingestion endpoints.
+- `src/services/transactions.ts`
+  Loads transaction data.
+- `src/services/categories.ts`
+  Loads and updates categories.
+- `src/services/analysis.ts`
+  Loads stats and signals for insight views.
+- `src/services/advisor.ts`
+  Loads conversations, messages, and advisor responses.
+
+## Advisor UI Notes
+
+The advisor panel supports more than plain text:
+
+- Markdown answers
+- Transaction highlight cards
+- Bar and line charts returned by the advisor agent
+
+That allows the backend to return structured answer blocks instead of only free-form prose.
+
+## Typical Local Workflow
+
+1. Start the backend services from `../fincount`.
+2. Start this frontend with `npm run dev`.
+3. Upload a sample financial file.
+4. Wait for ingestion and analysis to complete.
+5. Open the advisor panel and ask questions about spending, income, merchants, or category trends.
+
+## Current Limitations
+
+- The UI assumes the backend demo flow and does not implement authentication.
+- Error handling is present, but the frontend relies on the backend for most state transitions and validation.
+- The advisor experience depends on the advisor agent and its upstream model configuration being available.
+
+## Related Backend Repo Area
+
+The backend services live in the sibling directory `../fincount`.
