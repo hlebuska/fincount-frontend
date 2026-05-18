@@ -1,4 +1,4 @@
-import { FolderTree, Landmark, ReceiptText } from 'lucide-react'
+import { BarChart3, FolderTree, Landmark, ReceiptText } from 'lucide-react'
 import { NavLink } from 'react-router-dom'
 
 import { cn } from '@/lib/utils'
@@ -18,6 +18,11 @@ const navigationItems = [
     to: '/categories',
     label: 'Categories',
     icon: FolderTree,
+  },
+  {
+    to: '/insights',
+    label: 'Insights',
+    icon: BarChart3,
   },
 ]
 

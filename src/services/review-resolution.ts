@@ -26,7 +26,7 @@ async function parseResponse<T>(response: Response): Promise<T> {
 
 export type ResolveCategoryReviewInput = {
   transactionId: string
-  reviewItemId: string
+  reviewItemId?: string
   categoryId: string
 }
 

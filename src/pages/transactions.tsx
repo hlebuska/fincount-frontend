@@ -1,16 +1,16 @@
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useEffectEvent, useMemo, useState } from 'react';
 import { Area, AreaChart, CartesianGrid, XAxis, YAxis } from 'recharts';
 import { AlertCircle, RefreshCw, ReceiptText, TrendingUp, TrendingDown, Activity, X } from 'lucide-react';
 
 import TransactionTable from '@/components/transaction-table';
 import { Button } from '@/components/ui/button';
 import { ChartContainer, ChartTooltip, ChartTooltipContent, type ChartConfig } from '@/components/ui/chart';
+import { Input } from '@/components/ui/input';
+import { Slider } from '@/components/ui/slider';
 import { cn } from '@/lib/utils';
 import { listCategories, type Category } from '@/services/categories';
 import { resolveCategoryReview } from '@/services/review-resolution';
 import { listTransactions, type Transaction } from '@/services/transactions';
-
-import { Line, LineChart } from 'recharts';
 
 const netChartConfig = {
   net: {
@@ -27,6 +27,37 @@ function formatCurrency(value: number, currency = 'KZT') {
   }).format(value);
 }
 
+function getAmountBounds(items: Transaction[]): [number, number] {
+  if (items.length === 0) {
+    return [0, 0];
+  }
+
+  const amounts = items.map(transaction => Number(transaction.amount)).filter(amount => Number.isFinite(amount));
+
+  if (amounts.length === 0) {
+    return [0, 0];
+  }
+
+  return [Math.min(...amounts), Math.max(...amounts)];
+}
+
+function clampAmountRange(range: [number, number], bounds: [number, number]): [number, number] {
+  if (range[0] === 0 && range[1] === 0) {
+    return bounds;
+  }
+
+  const nextRange: [number, number] = [
+    Math.max(bounds[0], Math.min(range[0], bounds[1])),
+    Math.max(bounds[0], Math.min(range[1], bounds[1])),
+  ];
+
+  return nextRange[0] > nextRange[1] ? bounds : nextRange;
+}
+
+type DirectionFilter = 'ALL' | 'INCOME' | 'EXPENSE';
+
+const uncategorizedFilterId = '__unassigned__';
+
 function TransactionsPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
@@ -35,14 +66,68 @@ function TransactionsPage() {
   const [isLoading, setIsLoading] = useState(true);
   const [isSavingCategory, setIsSavingCategory] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
-  const [chartMode, setChartMode] = useState<'net' | 'incr' | 'decr'>('net');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [selectedCategoryFilters, setSelectedCategoryFilters] = useState<string[]>([]);
+  const [directionFilter, setDirectionFilter] = useState<DirectionFilter>('ALL');
+  const [amountRange, setAmountRange] = useState<[number, number]>([0, 0]);
+
+  const amountBounds = useMemo<[number, number]>(() => getAmountBounds(transactions), [transactions]);
+
+  const hasAmountFilter = amountRange[0] !== amountBounds[0] || amountRange[1] !== amountBounds[1];
+
+  const filteredTransactions = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+
+    return transactions.filter(transaction => {
+      const amount = Number(transaction.amount);
+
+      if (directionFilter !== 'ALL' && transaction.direction !== directionFilter) {
+        return false;
+      }
+
+      if (selectedCategoryFilters.length > 0) {
+        const matchesCategory = transaction.category
+          ? selectedCategoryFilters.includes(transaction.category.id)
+          : selectedCategoryFilters.includes(uncategorizedFilterId);
+
+        if (!matchesCategory) {
+          return false;
+        }
+      }
+
+      if (Number.isFinite(amount) && (amount < amountRange[0] || amount > amountRange[1])) {
+        return false;
+      }
+
+      if (!normalizedQuery) {
+        return true;
+      }
+
+      const searchFields = [
+        transaction.normalizedMerchantName,
+        transaction.rawMerchantLabel,
+        transaction.category?.name,
+        transaction.businessType,
+        transaction.direction,
+        transaction.amount,
+      ];
+
+      return searchFields.some(value => value?.toLowerCase().includes(normalizedQuery));
+    });
+  }, [amountRange, directionFilter, searchQuery, selectedCategoryFilters, transactions]);
+
+  const hasActiveFilters =
+    searchQuery.trim().length > 0 ||
+    selectedCategoryFilters.length > 0 ||
+    directionFilter !== 'ALL' ||
+    hasAmountFilter;
 
   const openReviewItem = useMemo(() => {
     return selectedTransaction?.reviewItems.find(item => item.status === 'OPEN') ?? null;
   }, [selectedTransaction]);
 
 const netChartData = useMemo(() => {
-  return [...transactions]
+  return [...filteredTransactions]
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
     .map((transaction, index) => {
       const amount = Number(transaction.amount);
@@ -61,10 +146,10 @@ const netChartData = useMemo(() => {
         merchant: transaction.normalizedMerchantName ?? transaction.rawMerchantLabel ?? 'Transaction',
       };
     });
-}, [transactions]);
+}, [filteredTransactions]);
 
 const incChartData = useMemo(() => {
-  return [...transactions]
+  return [...filteredTransactions]
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
     .filter(t => t.direction === 'INCOME')
     .map((transaction, index) => {
@@ -83,10 +168,10 @@ const incChartData = useMemo(() => {
         merchant: transaction.normalizedMerchantName ?? transaction.rawMerchantLabel ?? 'Transaction',
       };
     });
-}, [transactions]);
+}, [filteredTransactions]);
 
 const decrChartData = useMemo(() => {
-  return [...transactions]
+  return [...filteredTransactions]
     .sort((a, b) => new Date(a.occurredAt).getTime() - new Date(b.occurredAt).getTime())
     .filter(t => t.direction === 'EXPENSE')
     .map((transaction, index) => {
@@ -105,9 +190,9 @@ const decrChartData = useMemo(() => {
         merchant: transaction.normalizedMerchantName ?? transaction.rawMerchantLabel ?? 'Transaction',
       };
     });
-}, [transactions]);
+}, [filteredTransactions]);
 
-const currentChartData = chartMode === 'incr' ? incChartData : chartMode === 'decr' ? decrChartData : netChartData;
+const currentChartData = directionFilter === 'INCOME' ? incChartData : directionFilter === 'EXPENSE' ? decrChartData : netChartData;
 
 const yAxisDomain = useMemo<[number, number]>(() => {
   if (currentChartData.length === 0) {
@@ -123,17 +208,20 @@ const yAxisDomain = useMemo<[number, number]>(() => {
   return [minValue - padding, maxValue + padding];
 }, [currentChartData]);
 
-  useEffect(() => {
-    void loadPageData();
-  }, []);
+  function applyTransactions(nextTransactions: Transaction[]) {
+    const nextAmountBounds = getAmountBounds(nextTransactions);
 
-  async function loadPageData() {
+    setTransactions(nextTransactions);
+    setAmountRange(currentRange => clampAmountRange(currentRange, nextAmountBounds));
+  }
+
+  const loadPageData = useEffectEvent(async () => {
     setIsLoading(true);
 
     try {
       const [nextTransactions, nextCategories] = await Promise.all([listTransactions(), listCategories()]);
 
-      setTransactions(nextTransactions);
+      applyTransactions(nextTransactions);
       setCategories(nextCategories);
       setErrorMessage(null);
     } catch (error) {
@@ -141,14 +229,14 @@ const yAxisDomain = useMemo<[number, number]>(() => {
     } finally {
       setIsLoading(false);
     }
-  }
+  });
 
   async function refreshTransactions() {
     setIsLoading(true);
 
     try {
       const nextTransactions = await listTransactions();
-      setTransactions(nextTransactions);
+      applyTransactions(nextTransactions);
       setErrorMessage(null);
     } catch (error) {
       setErrorMessage(error instanceof Error ? error.message : 'Failed to load transactions.');
@@ -172,17 +260,12 @@ const yAxisDomain = useMemo<[number, number]>(() => {
       return;
     }
 
-    if (!openReviewItem) {
-      setErrorMessage('This transaction does not have an open review item.');
-      return;
-    }
-
     setIsSavingCategory(true);
 
     try {
       const updatedTransaction = await resolveCategoryReview({
         transactionId: selectedTransaction.id,
-        reviewItemId: openReviewItem.id,
+        reviewItemId: openReviewItem?.id,
         categoryId: selectedCategoryId,
       });
 
@@ -201,6 +284,33 @@ const yAxisDomain = useMemo<[number, number]>(() => {
     }
   }
 
+  function toggleCategoryFilter(categoryId: string) {
+    setSelectedCategoryFilters(currentFilters =>
+      currentFilters.includes(categoryId)
+        ? currentFilters.filter(currentCategoryId => currentCategoryId !== categoryId)
+        : [...currentFilters, categoryId],
+    );
+  }
+
+  function resetFilters() {
+    setSearchQuery('');
+    setSelectedCategoryFilters([]);
+    setDirectionFilter('ALL');
+    setAmountRange(amountBounds);
+  }
+
+  useEffect(() => {
+    const timeoutId = window.setTimeout(() => {
+      void loadPageData();
+    }, 0);
+
+    return () => window.clearTimeout(timeoutId);
+  }, []);
+
+  const tableEmptyMessage = hasActiveFilters
+    ? 'No transactions match the current filters.'
+    : 'No transactions available yet. Upload and process a file first.';
+
   return (
     <main className="px-6 py-10">
       <section className="mx-auto flex w-full max-w-6xl flex-col gap-6">
@@ -217,7 +327,8 @@ const yAxisDomain = useMemo<[number, number]>(() => {
             <div className="flex items-center gap-3">
               <div className="inline-flex items-center gap-2 rounded-full border border-border bg-muted/40 px-4 py-2 text-sm text-muted-foreground">
                 <ReceiptText className="size-4" />
-                {transactions.length} transaction{transactions.length === 1 ? '' : 's'}
+                {filteredTransactions.length}
+                {hasActiveFilters ? ` of ${transactions.length}` : ''} transaction{filteredTransactions.length === 1 ? '' : 's'}
               </div>
 
               <Button type="button" variant="outline" onClick={() => void refreshTransactions()} disabled={isLoading}>
@@ -233,13 +344,13 @@ const yAxisDomain = useMemo<[number, number]>(() => {
             <div className="flex items-center justify-between">
               <div>
                 <p className="text-sm font-medium text-muted-foreground">
-                  {chartMode === 'incr' ? 'Total income' : chartMode === 'decr' ? 'Total expenses' : 'Last delta'}
+                  {directionFilter === 'INCOME' ? 'Total income' : directionFilter === 'EXPENSE' ? 'Total expenses' : 'Last delta'}
                 </p>
                 <h3 className="text-4xl font-semibold text-foreground">{formatCurrency(Math.abs(currentChartData.at(-1)?.delta ?? 0))}</h3>
                 <p className="text-sm text-muted-foreground">
-                  {chartMode === 'incr'
+                  {directionFilter === 'INCOME'
                     ? 'Income amounts from imported transactions.'
-                    : chartMode === 'decr'
+                    : directionFilter === 'EXPENSE'
                     ? 'Expense amounts from imported transactions.'
                     : 'Individual transaction amount (positive = income, negative = expense).'}
                 </p>
@@ -247,27 +358,27 @@ const yAxisDomain = useMemo<[number, number]>(() => {
               <div className="flex items-center gap-1 rounded-lg border border-border bg-muted/30 p-1">
                 <button
                   type="button"
-                  onClick={() => setChartMode('net')}
+                  onClick={() => setDirectionFilter('ALL')}
                   className={`rounded-md p-2 transition-colors ${
-                    chartMode === 'net' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    directionFilter === 'ALL' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <Activity className="size-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChartMode('incr')}
+                  onClick={() => setDirectionFilter('INCOME')}
                   className={`rounded-md p-2 transition-colors ${
-                    chartMode === 'incr' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    directionFilter === 'INCOME' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <TrendingUp className="size-4" />
                 </button>
                 <button
                   type="button"
-                  onClick={() => setChartMode('decr')}
+                  onClick={() => setDirectionFilter('EXPENSE')}
                   className={`rounded-md p-2 transition-colors ${
-                    chartMode === 'decr' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
+                    directionFilter === 'EXPENSE' ? 'bg-background text-foreground shadow-sm' : 'text-muted-foreground hover:text-foreground'
                   }`}
                 >
                   <TrendingDown className="size-4" />
@@ -317,14 +428,14 @@ const yAxisDomain = useMemo<[number, number]>(() => {
 
             return `${item.index}. ${item.merchant ?? 'Transaction'} — ${item.time}`;
           }}
-          formatter={(value, name, item) => {
+          formatter={(_value, _name, item) => {
             const payload = item.payload as {
               delta?: number;
             };
 
             return [
               formatCurrency(payload.delta ?? 0),
-              chartMode === 'incr' ? 'Income' : chartMode === 'decr' ? 'Expense' : 'Delta',
+              directionFilter === 'INCOME' ? 'Income' : directionFilter === 'EXPENSE' ? 'Expense' : 'Delta',
             ];
           }}
         />
@@ -334,14 +445,14 @@ const yAxisDomain = useMemo<[number, number]>(() => {
     <Area
       type="natural"
       dataKey="delta"
-      stroke={chartMode === 'incr' ? '#22c55e' : chartMode === 'decr' ? '#ef4444' : 'url(#netGradient)'}
+      stroke={directionFilter === 'INCOME' ? '#22c55e' : directionFilter === 'EXPENSE' ? '#ef4444' : 'url(#netGradient)'}
       strokeWidth={3}
-      fill={chartMode === 'incr' ? 'url(#greenGradient)' : chartMode === 'decr' ? 'url(#redGradient)' : 'url(#netGradient)'}
+      fill={directionFilter === 'INCOME' ? 'url(#greenGradient)' : directionFilter === 'EXPENSE' ? 'url(#redGradient)' : 'url(#netGradient)'}
       fillOpacity={0.2}
       dot={false}
       activeDot={{
         r: 6,
-        stroke: chartMode === 'incr' ? '#22c55e' : chartMode === 'decr' ? '#ef4444' : 'url(#netGradient)',
+        stroke: directionFilter === 'INCOME' ? '#22c55e' : directionFilter === 'EXPENSE' ? '#ef4444' : 'url(#netGradient)',
         strokeWidth: 2,
         fill: 'white',
       }}
@@ -357,10 +468,112 @@ const yAxisDomain = useMemo<[number, number]>(() => {
           </div>
         ) : null}
 
+        <div className="rounded-xl border border-border bg-card p-6 shadow-sm">
+          <div className="flex flex-col gap-6">
+            <div className="flex flex-col gap-3 lg:flex-row lg:items-end lg:justify-between">
+              <div className="w-full max-w-md space-y-2">
+                <label className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground" htmlFor="transaction-search">
+                  Search
+                </label>
+                <Input
+                  id="transaction-search"
+                  type="search"
+                  value={searchQuery}
+                  onChange={event => setSearchQuery(event.target.value)}
+                  placeholder="Merchant, raw label, category, amount..."
+                />
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {(['ALL', 'INCOME', 'EXPENSE'] as const).map(direction => (
+                  <button
+                    key={direction}
+                    type="button"
+                    onClick={() => setDirectionFilter(direction)}
+                    className={cn(
+                      'rounded-full border px-4 py-2 text-sm transition-colors',
+                      directionFilter === direction
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {direction === 'ALL' ? 'All types' : direction === 'INCOME' ? 'Income' : 'Expense'}
+                  </button>
+                ))}
+
+                <Button type="button" variant="outline" onClick={resetFilters} disabled={!hasActiveFilters}>
+                  Clear filters
+                </Button>
+              </div>
+            </div>
+
+            <div className="space-y-2 rounded-lg border border-border bg-muted/20 px-4 py-3">
+              <div className="flex flex-col gap-1 sm:flex-row sm:items-center sm:justify-between">
+                <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">Amount range</p>
+                <p className="text-sm text-foreground">
+                  {formatCurrency(amountRange[0])} - {formatCurrency(amountRange[1])}
+                </p>
+              </div>
+
+              <Slider
+                className="py-1"
+                value={amountRange}
+                min={amountBounds[0]}
+                max={amountBounds[1] || 1}
+                step={100}
+                disabled={transactions.length === 0 || amountBounds[0] === amountBounds[1]}
+                onValueChange={value => {
+                  if (value.length === 2) {
+                    setAmountRange([value[0], value[1]]);
+                  }
+                }}
+              />
+
+              <p className="text-[11px] text-muted-foreground">
+                Full span: {formatCurrency(amountBounds[0])} - {formatCurrency(amountBounds[1])}
+              </p>
+            </div>
+
+            <div className="space-y-3">
+              <p className="text-xs font-semibold uppercase tracking-[0.2em] text-muted-foreground">Categories</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={() => toggleCategoryFilter(uncategorizedFilterId)}
+                  className={cn(
+                    'rounded-full border px-3 py-1.5 text-sm transition-colors',
+                    selectedCategoryFilters.includes(uncategorizedFilterId)
+                      ? 'border-primary bg-primary text-primary-foreground'
+                      : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                  )}
+                >
+                  Unassigned
+                </button>
+
+                {categories.map(category => (
+                  <button
+                    key={category.id}
+                    type="button"
+                    onClick={() => toggleCategoryFilter(category.id)}
+                    className={cn(
+                      'rounded-full border px-3 py-1.5 text-sm transition-colors',
+                      selectedCategoryFilters.includes(category.id)
+                        ? 'border-primary bg-primary text-primary-foreground'
+                        : 'border-border bg-background text-muted-foreground hover:text-foreground',
+                    )}
+                  >
+                    {category.name}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </div>
+        </div>
+
         <TransactionTable
-          transactions={transactions}
+          transactions={filteredTransactions}
           isLoading={isLoading}
-          emptyMessage="No transactions available yet. Upload and process a file first."
+          emptyMessage={tableEmptyMessage}
           onCategoryClick={openCategoryModal}
         />
       </section>
@@ -448,7 +661,7 @@ const yAxisDomain = useMemo<[number, number]>(() => {
                 </div>
               ) : (
                 <div className="rounded-lg border border-yellow-500/30 bg-yellow-500/10 p-3 text-sm">
-                  This transaction has no open review item. The current backend endpoint expects one.
+                  Saving a manual category change will create a resolved learning record for future categorization.
                 </div>
               )}
             </div>
@@ -461,7 +674,7 @@ const yAxisDomain = useMemo<[number, number]>(() => {
               <Button
                 type="button"
                 onClick={() => void handleSaveCategory()}
-                disabled={!selectedCategoryId || !openReviewItem || isSavingCategory}
+                disabled={!selectedCategoryId || isSavingCategory}
               >
                 {isSavingCategory ? 'Saving...' : 'Save category'}
               </Button>

@@ -111,7 +111,7 @@ function FileUploadPage() {
   }
 
   return (
-    <main className="min-h-screen px-6 py-10">
+    <main className="px-6 py-10">
       <section className="mx-auto grid w-full max-w-6xl gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
         <div className="rounded-xl border border-border bg-card p-8 shadow-sm">
           <div className="mb-6 space-y-2">
